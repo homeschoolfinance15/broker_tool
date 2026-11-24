@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Property owner review</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f6f8fa; color: #202834; font: 1rem/1.5 system-ui, sans-serif; }
+    main { max-width: 72rem; margin: auto; padding: 2rem 1.25rem; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: 1.8rem; }
+    h2 { font-size: 1.2rem; }
+    h3 { font-size: 1rem; margin-bottom: .25rem; }
+    form { margin: 1.25rem 0; }
+    label { display: block; margin-bottom: .35rem; font-weight: 650; }
+    .input-row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: end; }
+    .street-field { flex: 1 1 17rem; }
+    input, select, button { font: inherit; padding: .55rem .7rem; border-radius: .35rem; }
+    input, select { width: 100%; border: 1px solid #8391a1; background: white; color: inherit; }
+    input[readonly] { background: #eaf0f6; }
+    .state-field { width: 4.5rem; }
+    .zip-field { width: 9rem; }
+    button { border: 1px solid #214d76; background: #214d76; color: white; cursor: pointer; }
+    button:disabled { opacity: .75; cursor: wait; }
+    .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; }
+    article, footer { background: white; border: 1px solid #d6dfe8; border-radius: .4rem; padding: 1rem; min-width: 0; }
+    article section, .empty { border-top: 1px solid #e3e8ee; padding-top: .7rem; margin-top: .75rem; }
+    .muted { color: #4c5967; }
+    .status { display: inline-block; color: #223b50; background: #eaf0f6; padding: .25rem .45rem; border-radius: .25rem; margin-top: .55rem; font-size: .875rem; }
+    .notice { background: #fff5dd; color: #563d08; padding: .55rem .65rem; margin-top: .65rem; border-left: 3px solid #a66b09; }
+    ul { margin: .25rem 0; padding-left: 1.25rem; }
+    code, pre { overflow-wrap: anywhere; white-space: pre-wrap; }
+    details, footer, .hint { margin-top: 1rem; }
+    .records { margin-bottom: 1rem; }
+    .records summary, .records h3 { font-weight: 650; }
+    .hint { font-size: .875rem; }
+    .documents li { margin-bottom: .75rem; }
+    .baselayer-form label { margin-top: .75rem; }
+    .baselayer-form .input-row { margin-top: .75rem; }
+    button.secondary { background: white; color: #214d76; }
+    @media (max-width: 45rem) { .columns { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Property owner review</h1>
+  <form method="post" id="lookup">
+    <div class="input-row">
+      <div class="street-field">
+        <label for="street">Street address</label>
+        <input id="street" name="street" autocomplete="address-line1" required maxlength="150"
+               placeholder="44 Broadway" value="{{ street }}">
+      </div>
+      <div>
+        <label for="borough">Borough</label>
+        <select id="borough" name="borough" required>
+          <option value="">Choose borough</option>
+          {% for option in boroughs %}
+            <option value="{{ option }}"{% if borough == option %} selected{% endif %}>{{ option }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="state-field">
+        <label for="state">State</label>
+        <input id="state" value="NY" readonly>
+      </div>
+      <div class="zip-field">
+        <label for="zip_code">ZIP (optional)</label>
+        <input id="zip_code" name="zip_code" autocomplete="postal-code" inputmode="numeric"
+               pattern="[0-9]{5}" title="Use five digits" placeholder="10004" value="{{ zip_code }}">
+      </div>
+      <button type="submit">Look up owner</button>
+    </div>
+    {% if form_error %}<p class="notice" role="alert">{{ form_error }}</p>{% endif %}
+  </form>
+  {% if evidence %}
+  <article class="records">
+    <h2>Public records before Baselayer</h2>
+    {% for error in evidence.errors %}<p class="notice">{{ error }}</p>{% endfor %}
+    <section>
+      <h3>NY Department of State</h3>
+      {% if not candidate_name %}
+        <p class="muted">Skipped because the city did not supply a usable owner name.</p>
+      {% elif evidence.registration %}
+        {% set registration = evidence.registration %}
+        <p><strong>{{ registration.current_entity_name }}</strong> · Exact name match in the active registry</p>
+        <p>{{ registration.get("entity_type") or "Type unavailable" }}
+           {% if registration.get("jurisdiction") %} · {{ registration.jurisdiction }}{% endif %}
+           {% if registration.get("initial_dos_filing_date") %} · Filed {{ registration.initial_dos_filing_date[:10] }}{% endif %}
+           {% if registration.get("dos_id") %} · <a href="https://data.ny.gov/resource/n9v6-gdp6.json?dos_id={{ registration.dos_id|urlencode }}">DOS ID {{ registration.dos_id }}</a>{% endif %}</p>
+        {% if registration.get("chairman_name") %}<p>CEO listed in state record · {{ registration.chairman_name }}</p>{% endif %}
+        {% if registration.get("registered_agent_name") %}<p>Registered agent · {{ registration.registered_agent_name }}</p>{% endif %}
+        {% if registration.get("location_address_1") %}<p>Principal office listed · {{ registration.location_address_1 }}
+          {{ registration.get("location_city", "") }}, {{ registration.get("location_state", "") }} {{ registration.get("location_zip", "") }}</p>{% endif %}
+      {% elif evidence.state_candidates %}
+        <p>No exact state match. These are registry leads to check.</p>
+        <details>
+          <summary>{{ evidence.state_candidates|length }} similarly named filings</summary>
+          <ul>{% for candidate in evidence.state_candidates %}
+            <li><a href="https://data.ny.gov/resource/n9v6-gdp6.json?dos_id={{ candidate.dos_id|urlencode }}">{{ candidate.current_entity_name }}</a>
+              · {{ candidate.entity_type }} · DOS ID {{ candidate.dos_id }}</li>
+          {% endfor %}</ul>
+        </details>
+      {% else %}
+        <p class="muted">No exact state match available.</p>
+      {% endif %}
+    </section>
+    <details open>
+      <summary>NYC ACRIS parcel documents{% if evidence.documents is not none %} ({{ evidence.documents|length }}){% endif %}</summary>
+      <p>Tax lot {{ owner.parcel_id }} · every document ACRIS indexes to this lot, newest first ·
+        <a href="https://www.nyc.gov/site/finance/property/acris.page">Search ACRIS</a></p>
+      {% if evidence.documents %}
+        <ul class="documents">{% for document in evidence.documents %}
+          <li><strong>{{ document.doc_type_description }}</strong>
+            {% if document.get("doc_class") %}<span class="muted"> · {{ document.doc_class|title }}</span>{% endif %}
+            · <a href="https://data.cityofnewyork.us/resource/bnx9-e6tj.json?document_id={{ document.document_id|urlencode }}">{{ document.get("crfn") or document.document_id }}</a>
+            <br><span class="muted">
+              {% if document.get("recorded_datetime") %}Recorded {{ document.recorded_datetime[:10] }}{% endif %}
+              {% if document.get("document_date") %} · Dated {{ document.document_date[:10] }}{% endif %}
+              {% if document.get("document_amt") and document.document_amt|float > 0 %} · Amount ${{ "{:,.0f}".format(document.document_amt|float) }}{% endif %}
+              {% if document.get("percent_trans") and document.percent_trans|float > 0 %} · {{ document.percent_trans|float|round(2) }}% transferred{% endif %}
+            </span>
+            {% for role, people in document.parties.items() %}
+              <br>{{ role }} · {% for person in people %}{{ person.name }}{% if person.get("address_1") %} <span class="muted">({{ person.address_1 }}{% if person.get("address_2") %} {{ person.address_2 }}{% endif %}{% if person.get("city") %}, {{ person.city }}{% endif %}{% if person.get("state") %} {{ person.state }}{% endif %}{% if person.get("zip") %} {{ person.zip }}{% endif %})</span>{% endif %}{% if not loop.last %}; {% endif %}{% endfor %}
+            {% else %}<br><span class="muted">No parties listed.</span>
+            {% endfor %}</li>
+        {% endfor %}</ul>
+      {% else %}
+        <p class="muted">No parcel documents available from this lookup.</p>
+      {% endif %}
+      <p><a href="https://offeringplandatasearch.ag.ny.gov/REF/welcome.jsp">Search NY condo and co-op offering plans</a></p>
+    </details>
+    <details open>
+      <summary>NYC ACRIS owner-name matches{% if evidence.owner_documents is not none %} ({{ evidence.owner_documents|length }}){% endif %}</summary>
+      {% if candidate_name %}<p>Party search for <strong>{{ candidate_name }}</strong>.</p>{% endif %}
+      {% if not candidate_name %}
+        <p class="muted">Skipped because the city did not supply a usable owner name.</p>
+      {% elif evidence.owner_documents %}
+        <ul>{% for document in evidence.owner_documents %}
+          <li>{{ document.get("doc_type") or "Record" }}
+            {% if document.get("recorded_datetime") %} · {{ document.recorded_datetime[:10] }}{% endif %}
+            · <a href="https://data.cityofnewyork.us/resource/bnx9-e6tj.json?document_id={{ document.document_id|urlencode }}">{{ document.get("crfn") or document.document_id }}</a>
+            · {{ document.matched_names|join(", ") }}
+            {% if document.on_parcel is sameas true %} · <strong>Same tax lot</strong>
+            {% elif document.on_parcel is sameas false %} · Name match only
+            {% else %} · Tax-lot link unavailable{% endif %}</li>
+        {% endfor %}</ul>
+        <p class="muted">Name matches can include other properties or parties with the same name.</p>
+      {% elif evidence.owner_documents is not none %}
+        <p class="muted">No exact owner-name documents returned.</p>
+      {% else %}
+        <p class="muted">Owner-name search results unavailable.</p>
+      {% endif %}
+    </details>
+    <details>
+      <summary>NYC Buildings filings{% if evidence.filings is not none %} ({{ evidence.filings|length }}){% endif %}</summary>
+      {% if evidence.filings %}
+        <p class="muted">Owner or company as listed on the application.</p>
+        <ul>{% for filing in evidence.filings %}
+          <li><a href="https://data.cityofnewyork.us/resource/w9ak-ipjd.json?job_filing_number={{ filing.job_filing_number|urlencode }}">{{ filing.job_filing_number }}</a>
+            {% if filing.get("filing_date") %} · {{ filing.filing_date[:10] }}{% endif %}
+            {% if filing.get("job_type") %} · {{ filing.job_type }}{% endif %}
+            · {{ filing.get("filing_status") or "Status unavailable" }}
+            {% if filing.get("owner_s_business_name") %} · {{ filing.owner_s_business_name }}{% endif %}
+            {% if filing.get("owner_first_name") or filing.get("owner_last_name") %} · {{ filing.get("owner_first_name", "") }} {{ filing.get("owner_last_name", "") }}{% endif %}</li>
+        {% endfor %}</ul>
+      {% else %}
+        <p class="muted">No building filings available for this tax lot.</p>
+      {% endif %}
+    </details>
+  </article>
+  {% endif %}
+  <div class="columns">
+    <article>
+      <h2>Current process</h2>
+      <p class="status">Live NYC lookup</p>
+      {% if elapsed is not none %}
+        <p class="status">Lookup elapsed {{ "%.2f"|format(elapsed * 1000) }} ms</p>
+      {% endif %}
+      {% if owner %}
+        <section>
+          <h3>{{ owner.legal_name }}</h3>
+          <p>{{ owner.parcel_address }}</p>
+          <p class="hint muted">Owner source · {{ owner.source }}</p>
+        </section>
+      {% elif elapsed is not none %}
+        <p class="empty muted">No owner returned. Check the building number, borough, and ZIP.</p>
+      {% else %}
+        <p class="empty muted">Enter an address to look up the recorded owner.</p>
+      {% endif %}
+      {% for issue in issues %}<p class="notice">{{ issue }}</p>{% endfor %}
+      <p class="empty muted">No officer, ownership, sanctions, lien or litigation data is available from this source.</p>
+    </article>
+    <article>
+      <h2>With Baselayer</h2>
+      <p class="status">Nothing is stored. The key is sent with each query and then discarded.</p>
+      {% if query %}
+        <form id="baselayer" class="baselayer-form" autocomplete="off">
+          <label for="api_key">Baselayer API key</label>
+          <input id="api_key" type="password" autocomplete="off" spellcheck="false" data-lpignore="true"
+                 placeholder="Paste your sandbox or production key">
+          <label for="bl_name">Business name</label>
+          <input id="bl_name" value="{{ query.name }}" maxlength="300" required>
+          <label for="bl_address">Address</label>
+          <input id="bl_address" value="{{ query.address }}" maxlength="300" required>
+          {% if evidence %}
+            <p class="hint muted">Name from · {{ "exact NY state registry match" if evidence.registration else "NYC owner record (" ~ owner.source ~ ")" }}. Address from · the property's tax lot. Edit either before sending.</p>
+          {% endif %}
+          <div class="input-row">
+            <button type="submit" name="source" value="live">Query Baselayer</button>
+            <button type="submit" name="source" value="sample" class="secondary">Show sample data</button>
+          </div>
+        </form>
+      {% elif owner %}
+        <p class="empty muted">No usable owner name to search with, so there is nothing to send to Baselayer.</p>
+      {% else %}
+        <p class="empty muted">Look up an address first. Its owner name and address fill the Baselayer search.</p>
+      {% endif %}
+      <div id="baselayer-result" aria-live="polite"></div>
+    </article>
+  </div>
+  <footer>
+    <h2>What current process cannot see</h2>
+    <ul>
+      <li>Records stop at the state line</li>
+      <li>No TIN verification</li>
+      <li>No sanctions or PEP screening</li>
+      <li>No liens</li>
+      <li>No litigation</li>
+      <li>No ongoing monitoring for change</li>
+    </ul>
+  </footer>
+</main>
+<script>
+  const zip = document.getElementById('zip_code');
+  zip.addEventListener('input', () => { zip.value = zip.value.replace(/\s+/g, ''); });
+  document.getElementById('lookup').addEventListener('submit', event => {
+    const button = event.currentTarget.querySelector('button');
+    button.disabled = true;
+    button.textContent = 'Looking up…';
+  });
+  const blForm = document.getElementById('baselayer');
+  if (blForm) {
+    blForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      const source = event.submitter ? event.submitter.value : 'live';
+      const key = document.getElementById('api_key');
+      const result = document.getElementById('baselayer-result');
+      const buttons = blForm.querySelectorAll('button');
+      buttons.forEach(button => { button.disabled = true; });
+      result.innerHTML = '<p class="empty muted">' + (source === 'live' ? 'Querying Baselayer…' : 'Loading sample…') + '</p>';
+      try {
+        const response = await fetch('/baselayer', {
+          method: 'POST', cache: 'no-store', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({source, api_key: source === 'live' ? key.value : '',
+                                name: document.getElementById('bl_name').value,
+                                address: document.getElementById('bl_address').value}),
+        });
+        result.innerHTML = response.ok ? await response.text()
+          : '<p class="notice" role="alert">The local app returned HTTP ' + response.status + '.</p>';
+      } catch (error) {
+        result.innerHTML = '<p class="notice" role="alert">Could not reach the local app.</p>';
+      } finally {
+        buttons.forEach(button => { button.disabled = false; });
+      }
+    });
+  }
+</script>
+</body>
+</html>

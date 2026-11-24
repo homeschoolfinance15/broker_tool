@@ -1,0 +1,35 @@
+{
+  "scenario": "Shared registered address and officer",
+  "search": {
+    "id": "10000000-0000-4000-8000-000000000002",
+    "state": "COMPLETED",
+    "created_at": "2026-03-10T12:00:00Z",
+    "verified": true,
+    "tin_matched": null,
+    "watchlist_hits": [],
+    "scores": [{"type": "kyb", "score": 89, "rating": "B"}, {"type": "risk", "score": 78, "rating": "B"}],
+    "business": {
+      "id": "20000000-0000-4000-8000-000000000002",
+      "name": "Sample Harbor Property LLC",
+      "registrations": [{"state": "NY", "status": "active", "issue_date": "2022-09-15"}],
+      "business_officers": [{"name": "Jordan Rivera", "titles": ["Managing Member"]}],
+      "addresses": [{"street": "120 Example Avenue, Suite 4", "city": "Brooklyn", "state": "NY", "zip": "11213", "sources": ["SOS"]}]
+    }
+  },
+  "peers": [
+    {
+      "id": "20000000-0000-4000-8000-000000000004",
+      "name": "Sample Harbor Services LLC",
+      "business_officers": [{"name": "Jordan Rivera", "titles": ["Manager"]}],
+      "addresses": [{"street": "120 Example Avenue, Suite 4", "city": "Brooklyn", "state": "NY", "zip": "11213", "sources": ["SOS"]}]
+    },
+    {
+      "id": "20000000-0000-4000-8000-000000000005",
+      "name": "Sample Harbor Management LLC",
+      "business_officers": [{"name": "Jordan Rivera", "titles": ["President"]}],
+      "addresses": [{"street": "120 Example Avenue, Suite 4", "city": "Brooklyn", "state": "NY", "zip": "11213", "sources": ["SOS"]}]
+    }
+  ],
+  "liens": [],
+  "dockets": []
+}

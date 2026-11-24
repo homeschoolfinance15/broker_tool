@@ -1,0 +1,27 @@
+{
+  "scenario": "Tax lien and a civil case",
+  "search": {
+    "id": "10000000-0000-4000-8000-000000000003",
+    "state": "COMPLETED",
+    "created_at": "2026-03-10T12:00:00Z",
+    "verified": true,
+    "tin_matched": null,
+    "watchlist_hits": [],
+    "scores": [{"type": "risk", "score": 58, "rating": "D"}],
+    "business": {
+      "id": "20000000-0000-4000-8000-000000000003",
+      "name": "Sample Union Property LLC",
+      "registrations": [{"state": "NY", "status": "active", "issue_date": "2021-02-07"}],
+      "business_officers": [{"name": "Avery Chen", "titles": ["Managing Member"]}],
+      "addresses": [{"street": "140 Example Avenue", "city": "Queens", "state": "NY", "zip": "11354", "sources": ["SOS"]}]
+    }
+  },
+  "liens": [{"filing_type": "Federal tax lien", "lien_amount": 18400, "filing_date": "2025-08-01"}],
+  "dockets": [{
+    "title": "Sample Supply Co. v. Sample Union Property LLC",
+    "docket_number": "MOCK-2025-0104",
+    "date_filed": "2025-09-12",
+    "case_type": "Civil",
+    "is_bankruptcy": false
+  }]
+}

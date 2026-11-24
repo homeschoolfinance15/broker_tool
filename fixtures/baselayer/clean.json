@@ -1,0 +1,21 @@
+{
+  "scenario": "Single-owner LLC",
+  "search": {
+    "id": "10000000-0000-4000-8000-000000000001",
+    "state": "COMPLETED",
+    "created_at": "2026-03-10T12:00:00Z",
+    "verified": true,
+    "tin_matched": true,
+    "watchlist_hits": [],
+    "scores": [{"type": "kyb", "score": 96, "rating": "A"}],
+    "business": {
+      "id": "20000000-0000-4000-8000-000000000001",
+      "name": "Sample Cedar Property LLC",
+      "registrations": [{"state": "NY", "status": "active", "issue_date": "2019-06-12"}],
+      "business_officers": [{"name": "Morgan Ellis", "titles": ["Sole Member", "Manager"]}],
+      "addresses": [{"street": "100 Example Avenue", "city": "New York", "state": "NY", "zip": "10001", "sources": ["SOS"]}]
+    }
+  },
+  "liens": [],
+  "dockets": []
+}

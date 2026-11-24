@@ -1,0 +1,87 @@
+{# Rendered by POST /baselayer and inserted into the page. #}
+  {% for error in errors %}<p class="notice" role="alert">{{ error }}</p>{% endfor %}
+  {% if review %}
+    {% set business = review.search.get("business") or {} %}
+    {% if review.scenario %}
+      <p class="notice">Fictional sample · {{ review.scenario }}. This profile is unrelated to the submitted address.
+</p>
+    {% endif %}
+    {% for error in review.errors %}<p class="notice" role="alert">{{ error }}</p>{% endfor %}
+    <section>
+      <h3>{{ business.get("name") or "Business identity unavailable" }}</h3>
+      <p>{{ "Verified business" if review.search.get("verified") is sameas true else "Verification unconfirmed" }}</p>
+      <p class="muted">Business ID <code>{{ business.get("id") or "Unavailable" }}</code></p>
+    </section>
+    <section>
+      <h3>Registrations</h3>
+      {% for registration in business.get("registrations") or [] %}
+        <p>{{ registration.get("state") or "State unavailable" }} · {{ registration.get("status") or "Status unavailable" }} · Filed {{ registration.get("issue_date") or "date unavailable" }}</p>
+      {% else %}<p class="muted">No registration data returned.</p>{% endfor %}
+    </section>
+    <section>
+      <h3>Officers</h3>
+      {% for officer in business.get("business_officers") or [] %}
+        <p>{{ officer.get("name") or "Name unavailable" }} · {{ (officer.get("titles") or [])|join(", ") or "Title unavailable" }}</p>
+      {% else %}<p class="muted">No officer data returned.</p>{% endfor %}
+    </section>
+    <section>
+      <h3>Registered addresses</h3>
+      {% for address_result in addresses %}
+        <p>{{ address_result.text }}</p>
+        {% if address_result.matches %}
+          <div class="notice"><strong>Shared with {{ address_result.matches|length }} other {{ "entity" if address_result.matches|length == 1 else "entities" }}</strong>
+            <ul>
+              {% for peer in address_result.matches %}
+                <li>{{ peer.name }}{% if peer.officers %} · Same officer name {{ peer.officers|join(", ") }}{% endif %}</li>
+              {% endfor %}
+            </ul>
+          </div>
+        {% endif %}
+      {% else %}<p class="muted">No registered address data returned.</p>{% endfor %}
+      {% if addresses %}
+        <p class="muted">{{ "Address links compare profiles in this fixture." if review.scenario else "Shared-address links need other profiles, and none are kept between searches." }}</p>
+      {% endif %}
+    </section>
+    <section>
+      <h3>Risk signals</h3>
+      {% set tin = review.search.get("tin_matched") %}
+      <p>TIN match · {{ "Matched" if tin is sameas true else "Did not match" if tin is sameas false else "Unavailable" }}</p>
+      {% set watchlists = review.search.get("watchlist_hits") %}
+      {% if watchlists is none %}{% set watchlists = business.get("watchlist_hits") %}{% endif %}
+      <p>OFAC / sanctions ·
+        {% if watchlists is none %}Unavailable
+        {% elif watchlists %}{{ watchlists|sum(attribute="count") }} watchlist hit(s) returned
+        {% else %}No watchlist hits returned{% endif %}
+      </p>
+      {% if watchlists %}
+        <ul>{% for hit in watchlists %}<li>{{ hit.get("name") or hit.get("code") }} · {{ hit.get("count") }}</li>{% endfor %}</ul>
+      {% endif %}
+      <p>Scores</p>
+      {% for score in review.search.get("scores") or [] %}
+        <p>{{ score.get("type", "")|upper }} {{ score.get("score", "Unavailable") }} · {{ score.get("rating", "Unrated") }}</p>
+      {% else %}<p class="muted">No scores returned.</p>{% endfor %}
+    </section>
+    <section>
+      <h3>Liens</h3>
+      {% for lien in review.liens or [] %}
+        {% set amount = lien.get("lien_amount") %}
+        <p>{{ lien.get("filing_type") or "Type unavailable" }}{% if amount is not none %} · ${{ "{:,.2f}".format(amount) }}{% endif %}</p>
+      {% else %}<p class="muted">{{ "Lien search unavailable." if review.liens is none else "No liens returned." }}</p>{% endfor %}
+    </section>
+    <section>
+      <h3>Litigation and bankruptcy</h3>
+      {% for docket in review.dockets or [] %}
+        <p>{{ docket.get("title") or docket.get("docket_number") or "Case details unavailable" }}</p>
+        <p class="muted">{{ docket.get("case_type") or ("Bankruptcy" if docket.get("is_bankruptcy") else "Case") }}
+           {% if docket.get("docket_number") %} · {{ docket.docket_number }}{% endif %}
+           · Filed {{ docket.date_filed if docket.get("date_filed") and docket.date_filed != "1900-01-01" else "date unavailable" }}</p>
+      {% else %}<p class="muted">{{ "Docket search unavailable." if review.dockets is none else "No cases returned." }}</p>{% endfor %}
+    </section>
+  {% endif %}
+  {% if query %}
+    <details>
+      <summary>Business Search request{% if sample %} (not sent, sample data){% endif %}</summary>
+      <pre>POST https://api.baselayer.com/searches
+{{ query|tojson(indent=2) }}</pre>
+    </details>
+  {% endif %}
