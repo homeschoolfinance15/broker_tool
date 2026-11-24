@@ -27,6 +27,10 @@ class Evidence:
     owner_documents: list | None = None
     filings: list | None = None
     errors: list = field(default_factory=list)
+    acris_error: str | None = None
+    parties_error: str | None = None
+    doc_types_error: str | None = None
+    state_error: str | None = None
 
 
 def literal(value):
@@ -140,23 +144,23 @@ def land_records(bbl):
                                                    "$order": "document_id"})
     ids = sorted({row["document_id"] for row in legals if row.get("document_id")})
     if not ids:
-        return [], None
+        return [], {}
     with ThreadPoolExecutor(max_workers=3) as pool:
         master = pool.submit(document_details, ids)
         parties = pool.submit(document_parties, ids)
         codes = pool.submit(doc_types)
         documents = master.result()
-        notes = []
+        problems = {}
         try:
             names = parties.result()
         except RecordsError as exc:
             names = []
-            notes.append(f"NYC ACRIS document parties unavailable ({exc}).")
+            problems["parties"] = str(exc)
         try:
             types = codes.result()
         except RecordsError as exc:
             types = {}
-            notes.append(f"NYC ACRIS document-type names unavailable ({exc}).")
+            problems["doc_types"] = str(exc)
     by_document = {}
     for party in names:
         by_document.setdefault(party.get("document_id"), []).append(party)
@@ -164,17 +168,20 @@ def land_records(bbl):
         info = types.get(document.get("doc_type")) or {}
         document["doc_type_description"] = info.get("doc__type_description") or document.get("doc_type")
         document["doc_class"] = info.get("class_code_description")
-        roles = {}
+        roles, slots = {}, {}
         for party in by_document.get(document["document_id"], []):
             slot = party.get("party_type") or "?"
+            if (party.get("name") or "").strip():
+                slots.setdefault(slot, []).append(" ".join(party["name"].split()))
             label = (info.get(f"party{slot}_type") or f"Party {slot}").title()
             entry = {key: " ".join(party[key].split()) for key in
                      ("name", "address_1", "address_2", "city", "state", "zip") if (party.get(key) or "").strip()}
             if entry.get("name") and entry not in roles.setdefault(label, []):
                 roles[label].append(entry)
         document["parties"] = roles
+        document["party_slots"] = slots
     documents.sort(key=lambda row: (row.get("recorded_datetime") or "", row["document_id"]), reverse=True)
-    return documents, " ".join(notes) or None
+    return documents, problems
 
 
 def owner_land_records(owner, bbl):
@@ -232,6 +239,7 @@ def collect(owner):
     name = owner_search_name(owner.get("legal_name"))
     evidence = Evidence()
     if not valid_bbl:
+        evidence.acris_error = "no usable tax-lot ID"
         evidence.errors.append("The city did not return a usable tax-lot ID for parcel document searches.")
     with ThreadPoolExecutor(max_workers=4) as pool:
         state = pool.submit(state_records, owner) if name else None
@@ -241,11 +249,13 @@ def collect(owner):
                 acris = pool.submit(land_records, bbl)
                 owner_acris = pool.submit(owner_land_records, owner, bbl) if name else None
             else:
+                evidence.acris_error = "Staten Island land records are kept by the Richmond County Clerk, not ACRIS"
                 evidence.errors.append("Staten Island land records are maintained by the Richmond County Clerk.")
         if state:
             try:
                 evidence.registration, evidence.state_candidates = state.result()
             except RecordsError as exc:
+                evidence.state_error = str(exc)
                 evidence.errors.append(f"NY Department of State lookup unavailable ({exc}).")
         if valid_bbl:
             try:
@@ -254,10 +264,15 @@ def collect(owner):
                 evidence.errors.append(f"NYC Buildings lookup unavailable ({exc}).")
             if bbl[0] != "5":
                 try:
-                    evidence.documents, party_error = acris.result()
-                    if party_error:
-                        evidence.errors.append(party_error)
+                    evidence.documents, problems = acris.result()
+                    evidence.parties_error = problems.get("parties")
+                    evidence.doc_types_error = problems.get("doc_types")
+                    if evidence.parties_error:
+                        evidence.errors.append(f"NYC ACRIS document parties unavailable ({evidence.parties_error}).")
+                    if evidence.doc_types_error:
+                        evidence.errors.append(f"NYC ACRIS document-type names unavailable ({evidence.doc_types_error}).")
                 except RecordsError as exc:
+                    evidence.acris_error = str(exc)
                     evidence.errors.append(f"NYC ACRIS lookup unavailable ({exc}).")
                 if owner_acris:
                     try:

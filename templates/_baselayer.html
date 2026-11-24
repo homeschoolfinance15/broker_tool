@@ -1,12 +1,13 @@
 {# Rendered by POST /baselayer and inserted into the page. #}
-  {% for error in errors %}<p class="notice" role="alert">{{ error }}</p>{% endfor %}
+  {% if note %}<p class="notice" role="status">{{ note }}</p>{% endif %}
+  {% if live_result %}<p class="status">Live Baselayer response</p>{% endif %}
   {% if review %}
     {% set business = review.search.get("business") or {} %}
     {% if review.scenario %}
       <p class="notice">Fictional sample · {{ review.scenario }}. This profile is unrelated to the submitted address.
 </p>
     {% endif %}
-    {% for error in review.errors %}<p class="notice" role="alert">{{ error }}</p>{% endfor %}
+    {% for error in review.errors %}<p class="notice" role="status">Part of the live review did not complete: {{ error }}. The rest of the response is shown.</p>{% endfor %}
     <section>
       <h3>{{ business.get("name") or "Business identity unavailable" }}</h3>
       <p>{{ "Verified business" if review.search.get("verified") is sameas true else "Verification unconfirmed" }}</p>
@@ -80,7 +81,7 @@
   {% endif %}
   {% if query %}
     <details>
-      <summary>Business Search request{% if sample %} (not sent, sample data){% endif %}</summary>
+      <summary>Business Search request{% if not live_result %} (sample shown){% endif %}</summary>
       <pre>POST https://api.baselayer.com/searches
 {{ query|tojson(indent=2) }}</pre>
     </details>

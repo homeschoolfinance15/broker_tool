@@ -145,26 +145,38 @@ def nyc_rows(street, city, zip_code, fixtures, issues, store=True):
             (folder / f"{source}-{stamp}-{uuid4().hex}-{response.status_code}.body").write_bytes(response.content)
         return save
 
-    data = request_json(GEOSEARCH, {"text": address, "size": 20}, cache("geosearch"), dict)
-    if not isinstance(data.get("features"), list):
-        raise DemoError("NYC GeoSearch returned an invalid feature collection")
-    lots = {}
-    for feature in data["features"]:
-        record = feature["properties"]
-        borough = (record.get("borough") or "").upper()
-        postal = record.get("postalcode") or ""
-        if (record.get("source") != "nycpad" or borough not in BOROUGHS
-                or (city != "NYC" and borough != city)
-                or (zip_code and postal != zip_code)
-                or street_key(record.get("name") or "") != street):
-            continue
-        bbl = record.get("addendum", {}).get("pad", {}).get("bbl")
-        if isinstance(bbl, str) and re.fullmatch(r"[1-5]\d{9}", bbl):
-            lots[bbl] = (borough, postal)
+    def geosearch_lots(text):
+        data = request_json(GEOSEARCH, {"text": text, "size": 20}, cache("geosearch"), dict)
+        if not isinstance(data.get("features"), list):
+            raise DemoError("NYC GeoSearch returned an invalid feature collection")
+        found = {}
+        for feature in data["features"]:
+            record = feature["properties"]
+            borough = (record.get("borough") or "").upper()
+            if (record.get("source") != "nycpad" or borough not in BOROUGHS
+                    or (city != "NYC" and borough != city)
+                    or street_key(record.get("name") or "") != street):
+                continue
+            bbl = record.get("addendum", {}).get("pad", {}).get("bbl")
+            if isinstance(bbl, str) and re.fullmatch(r"[1-5]\d{9}", bbl):
+                found.setdefault(bbl, (borough, record.get("postalcode") or ""))
+        return found
+
+    lots = geosearch_lots(address)
+    if zip_code and not lots:
+        # GeoSearch ranks results near the typed ZIP, so a wrong ZIP can hide the building. Retry without it.
+        lots = geosearch_lots(address.rsplit(" ", 1)[0])
+    # The ZIP narrows the match when it agrees with the city, but never silently drops the only match.
+    same_zip = {bbl: value for bbl, value in lots.items() if value[1] == zip_code} if zip_code else {}
+    if same_zip:
+        lots = same_zip
     if len(lots) != 1:
         return len(lots), []
 
     bbl, (borough, postal) = next(iter(lots.items()))
+    if zip_code and postal != zip_code:
+        issues.append(f"You entered ZIP {zip_code}; the city records this address under "
+                      f"{'ZIP ' + postal if postal else 'no ZIP'}. Tax lot {bbl} was used.")
     records = request_json(PLUTO, {"bbl": bbl, "$select": "ownername,version", "$limit": 2},
                            cache("pluto"), list)
     if len(records) != 1:

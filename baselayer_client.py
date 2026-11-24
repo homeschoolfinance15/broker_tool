@@ -19,6 +19,10 @@ class BaselayerError(Exception):
     pass
 
 
+class BaselayerNoMatch(BaselayerError):
+    """The search completed but returned no business for the input."""
+
+
 @dataclass
 class Review:
     search: dict
@@ -91,21 +95,22 @@ class LiveBaselayer:
             result = self.request("GET", f"{path}/{quote(resource_id, safe='')}",
                                   timeout=min(8, max(0.1, deadline - time.monotonic())))
         if result.get("state") != "COMPLETED":
-            state = result.get("state", "Missing state")
-            raise BaselayerError(f"{path}: {state}. Confirm sandbox inputs match a published case exactly.")
+            state = result.get("state", "missing state")
+            detail = result.get("error")
+            detail = f" ({detail})" if isinstance(detail, str) and detail.strip() else ""
+            raise BaselayerError(f"{path} ended in state {state}{detail}")
         return result
 
     def review(self, query):
         if not query:
             raise BaselayerError("No usable owner name was available for Business Search.")
         if not self.key:
-            raise BaselayerError("Set BASELAYER_API_KEY to use LIVE mode.")
+            raise BaselayerError("no API key was entered")
         review = Review(self.completed("/searches", query))
         business = review.search.get("business") or {}
         business_id = business.get("id")
         if not business_id:
-            review.errors.append("Business Search returned no business ID.")
-            return review
+            raise BaselayerNoMatch("Business Search completed with no business")
         # Keep only the recent profiles needed for this session's address comparisons.
         with self.lock:
             review.peers = [profile for key, profile in self.seen.items() if key != business_id]
