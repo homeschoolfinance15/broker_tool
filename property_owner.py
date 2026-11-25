@@ -174,9 +174,12 @@ def nyc_rows(street, city, zip_code, fixtures, issues, store=True):
         return len(lots), []
 
     bbl, (borough, postal) = next(iter(lots.items()))
+    zip_note = None
     if zip_code and postal != zip_code:
-        issues.append(f"You entered ZIP {zip_code}; the city records this address under "
-                      f"{'ZIP ' + postal if postal else 'no ZIP'}. Tax lot {bbl} was used.")
+        zip_note = (f"You entered ZIP {zip_code}. This address resolved to ZIP {postal} on tax lot {bbl}. "
+                    "The tax lot was used." if postal else
+                    f"You entered ZIP {zip_code}. This address resolved to tax lot {bbl}, which has no ZIP on "
+                    "record. The tax lot was used.")
     records = request_json(PLUTO, {"bbl": bbl, "$select": "ownername,version", "$limit": 2},
                            cache("pluto"), list)
     if len(records) != 1:
@@ -202,7 +205,7 @@ def nyc_rows(street, city, zip_code, fixtures, issues, store=True):
                 issues.append(f"PLUTO lists {record.get('ownername') or 'no owner'!r} and ACRIS has no deed "
                               f"with a named buyer indexed to tax lot {bbl}.")
     return 1, [dict(street=street, city=borough, state="NY", zip=postal, parcel_id=bbl,
-                    owner=owner, source=source, deed=deed)]
+                    owner=owner, source=source, deed=deed, zip_note=zip_note)]
 
 
 def find_owner(parts, fixtures, issues, store=True):
@@ -224,4 +227,5 @@ def find_owner(parts, fixtures, issues, store=True):
         **normalize_owner(row["owner"]), "source": row["source"], "parcel_id": row["parcel_id"],
         "parcel_address": f"{row['street']}, {row['city']}, NY {row['zip']}".strip(),
         "deed": row.get("deed"),
+        "zip_note": row.get("zip_note"),
     }

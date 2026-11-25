@@ -116,6 +116,7 @@
         <section>
           <h3>{{ owner.legal_name }}</h3>
           <p>{{ owner.parcel_address }}</p>
+          {% if owner.zip_note %}<p class="notice" role="status">{{ owner.zip_note }}</p>{% endif %}
           <p class="hint muted">Owner source · {{ owner.source }}</p>
         </section>
       {% elif elapsed is not none %}
@@ -136,12 +137,11 @@
           <label for="bl_address">Address</label>
           <input id="bl_address" value="{{ query.address }}" maxlength="300" required>
           {% if evidence %}
-            <p class="hint muted">Name from · {{ "exact NY state registry match" if evidence.registration else "NYC owner record (" ~ owner.source ~ ")" }}. Address from · the property's tax lot. Edit either before sending.</p>
+            <p class="hint muted">Name from · {{ "NY registry match, unverified" if evidence.registration else "NYC owner record (" ~ owner.source ~ ")" }}. Address from · the property's tax lot. Edit either before sending.</p>
           {% endif %}
           <div class="input-row">
             <button type="submit" name="source" value="sample">Show sample response</button>
           </div>
-          <p class="caption muted">{{ sample_note }}</p>
           <details>
             <summary>Use your own Baselayer key</summary>
             <label for="api_key">Baselayer API key</label>
@@ -175,7 +175,7 @@
       {% endif %}
       {% set remaining = evidence.documents|length - key_docs|length %}
       <details>
-        <summary>and {{ remaining }} more record{{ "" if remaining == 1 else "s" }}</summary>
+        <summary>and {{ remaining }} more record{{ "" if remaining == 1 else "s" }} ({{ evidence.documents|length }} total)</summary>
         <p class="muted">Full list: all {{ evidence.documents|length }} documents ACRIS indexes to this lot, newest first.</p>
         <ul class="documents">{% for document in evidence.documents %}{{ document_item(document) }}{% endfor %}</ul>
       </details>

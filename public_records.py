@@ -31,6 +31,7 @@ class Evidence:
     parties_error: str | None = None
     doc_types_error: str | None = None
     state_error: str | None = None
+    references_error: str | None = None
 
 
 def literal(value):
@@ -73,6 +74,8 @@ def document_filter(ids):
 
 
 CONTROL_CODES = CITY + "7isb-wh4c.json"
+REFERENCES = CITY + "pwkr-dpni.json"
+REFERENCED_TYPES = {"TL&R", "CALR"}  # terminations whose referenced document is shown in the verdict
 BATCH = 100
 _doc_types = {}
 
@@ -180,6 +183,22 @@ def land_records(bbl):
                 roles[label].append(entry)
         document["parties"] = roles
         document["party_slots"] = slots
+    terminations = [d["document_id"] for d in documents if d.get("doc_type") in REFERENCED_TYPES]
+    if terminations:
+        try:
+            links = {}
+            for row in all_rows(REFERENCES, **{"$where": document_filter(terminations),
+                                               "$select": "document_id,reference_by_crfn_,reference_by_doc_id",
+                                               "$order": "document_id"}):
+                ref = {"crfn": (row.get("reference_by_crfn_") or "").strip() or None,
+                       "document_id": (row.get("reference_by_doc_id") or "").strip() or None}
+                if ref["crfn"] or ref["document_id"]:
+                    links.setdefault(row.get("document_id"), []).append(ref)
+            for document in documents:
+                if document["document_id"] in terminations:
+                    document["references"] = links.get(document["document_id"], [])
+        except RecordsError as exc:
+            problems["references"] = str(exc)
     documents.sort(key=lambda row: (row.get("recorded_datetime") or "", row["document_id"]), reverse=True)
     return documents, problems
 
@@ -267,6 +286,9 @@ def collect(owner):
                     evidence.documents, problems = acris.result()
                     evidence.parties_error = problems.get("parties")
                     evidence.doc_types_error = problems.get("doc_types")
+                    evidence.references_error = problems.get("references")
+                    if evidence.references_error:
+                        evidence.errors.append(f"NYC ACRIS references unavailable ({evidence.references_error}).")
                     if evidence.parties_error:
                         evidence.errors.append(f"NYC ACRIS document parties unavailable ({evidence.parties_error}).")
                     if evidence.doc_types_error:

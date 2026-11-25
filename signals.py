@@ -13,23 +13,27 @@ MORTGAGE_TYPES = {"MTGE", "M&CON", "CMTG", "SMTG", "CORRM"}
 TERMINATION_TYPES = {"TL&R", "CALR", "TERA", "TERL", "TERM", "TOLCC", "TERDECL", "TERT"}
 ASSIGNEE_SLOT = "2"                          # party 2 is the assignee on every assignment type above
 
+TERMINATION_OF_RENTS = {"TL&R", "CALR"}      # termination / cancellation of an assignment of leases and rents
+
 # Assignee name patterns, matched against the party name as recorded (uppercased, punctuation removed).
+# (level, kind, display name, short name, pattern). A display of None means "use the recorded name".
 GOVERNMENT_ASSIGNEES = (
-    ("federal", "federal GSE (Freddie Mac)", r"\bFEDERAL HOME LOAN MORTGAGE CORP|\bFREDDIE MAC\b"),
-    ("federal", "federal GSE (Fannie Mae)", r"\bFEDERAL NATIONAL MORTGAGE ASSOC|\bFANNIE MAE\b"),
-    ("federal", "federal agency (Ginnie Mae)", r"\bGOVERNMENT NATIONAL MORTGAGE ASSOC|\bGINNIE MAE\b"),
-    ("federal", "federal agency (HUD)", r"\bHOUSING AND URBAN DEVELOPMENT\b|\bSECRETARY OF HOUSING\b"),
-    ("federal", "federal agency (FHA)", r"\bFEDERAL HOUSING (?:ADMINISTRATION|COMMISSIONER)\b"),
-    ("federal", "federal agency (SBA)", r"\bSMALL BUSINESS ADMINISTRATION\b"),
-    ("federal", "federal agency (FDIC)", r"\bFEDERAL DEPOSIT INSURANCE CORP"),
-    ("federal", "federal agency (USDA)", r"\bDEPARTMENT OF AGRICULTURE\b|\bRURAL HOUSING SERVICE\b"),
-    ("federal", "federal government", r"^UNITED STATES OF AMERICA\b"),
-    ("state", "NY State agency", r"\bNEW YORK STATE HOUSING FINANCE AGENCY\b|\bSTATE OF NEW YORK MORTGAGE AGENCY\b"
-                                 r"|\bNEW YORK STATE URBAN DEVELOPMENT\b|\bPEOPLE OF THE STATE OF NEW YORK\b"
-                                 r"|\bHOMES AND COMMUNITY RENEWAL\b|\bDORMITORY AUTHORITY\b"),
-    ("city", "NYC agency", r"\bNEW YORK CITY HOUSING DEVELOPMENT CORP|\bHOUSING PRESERVATION AND DEVELOPMENT\b"
-                           r"|\bNEW YORK CITY INDUSTRIAL DEVELOPMENT AGENCY\b|\bNEW YORK CITY HOUSING AUTHORITY\b"
-                           r"|^(?:THE )?CITY OF NEW YORK\b"),
+    ("federal", "federal GSE", "Freddie Mac", "Freddie Mac", r"\bFEDERAL HOME LOAN MORTGAGE CORP|\bFREDDIE MAC\b"),
+    ("federal", "federal GSE", "Fannie Mae", "Fannie Mae", r"\bFEDERAL NATIONAL MORTGAGE ASSOC|\bFANNIE MAE\b"),
+    ("federal", "federal agency", "Ginnie Mae", "Ginnie Mae", r"\bGOVERNMENT NATIONAL MORTGAGE ASSOC|\bGINNIE MAE\b"),
+    ("federal", "federal agency", "U.S. Department of Housing and Urban Development", "HUD",
+     r"\bHOUSING AND URBAN DEVELOPMENT\b|\bSECRETARY OF HOUSING\b"),
+    ("federal", "federal agency", "Federal Housing Administration", "FHA", r"\bFEDERAL HOUSING (?:ADMINISTRATION|COMMISSIONER)\b"),
+    ("federal", "federal agency", "U.S. Small Business Administration", "SBA", r"\bSMALL BUSINESS ADMINISTRATION\b"),
+    ("federal", "federal agency", "Federal Deposit Insurance Corporation", "FDIC", r"\bFEDERAL DEPOSIT INSURANCE CORP"),
+    ("federal", "federal agency", "U.S. Department of Agriculture", "USDA", r"\bDEPARTMENT OF AGRICULTURE\b|\bRURAL HOUSING SERVICE\b"),
+    ("federal", "federal agency", "United States of America", "federal", r"^UNITED STATES OF AMERICA\b"),
+    ("state", "NY State agency", None, "NY State", r"\bNEW YORK STATE HOUSING FINANCE AGENCY\b|\bSTATE OF NEW YORK MORTGAGE AGENCY\b"
+                                                r"|\bNEW YORK STATE URBAN DEVELOPMENT\b|\bPEOPLE OF THE STATE OF NEW YORK\b"
+                                                r"|\bHOMES AND COMMUNITY RENEWAL\b|\bDORMITORY AUTHORITY\b"),
+    ("city", "NYC agency", None, "NYC", r"\bNEW YORK CITY HOUSING DEVELOPMENT CORP|\bHOUSING PRESERVATION AND DEVELOPMENT\b"
+                                       r"|\bNEW YORK CITY INDUSTRIAL DEVELOPMENT AGENCY\b|\bNEW YORK CITY HOUSING AUTHORITY\b"
+                                       r"|^(?:THE )?CITY OF NEW YORK\b"),
 )
 
 
@@ -38,14 +42,31 @@ def name_form(name):
 
 
 def government_assignee(document):
-    """(level, label, recorded name) for the first assignee on the government list, else None."""
+    """The first assignee on the government list, as {level, kind, name, short, recorded}, else None."""
     if document.get("doc_type") not in ASSIGNMENT_TYPES:
         return None
     for name in (document.get("party_slots") or {}).get(ASSIGNEE_SLOT, []):
-        for level, label, pattern in GOVERNMENT_ASSIGNEES:
+        for level, kind, display, short, pattern in GOVERNMENT_ASSIGNEES:
             if re.search(pattern, name_form(name)):
-                return level, label, name
+                return {"level": level, "kind": kind, "name": display or name, "short": short, "recorded": name}
     return None
+
+
+KEEP_UPPER = {"LLC", "LLP", "LP", "PLLC", "INC", "NA", "FSB", "USA", "US", "NY", "NYC", "II", "III", "IV"}
+
+
+def display_name(name):
+    """A recorded party name in title case, keeping entity abbreviations upper case."""
+    def keep(word):
+        core = word.strip(".,").upper()
+        return core in KEEP_UPPER or (core.isalpha() and not re.search(r"[AEIOUY]", core))  # HSBC, NYC, FSB
+    return " ".join(word if keep(word) else word.title() for word in name.split())
+
+
+def article(word):
+    """'an' before a vowel sound, including spelled-out abbreviations such as SBA, FHA or NYC."""
+    spelled = word.isupper() and len(word) <= 5
+    return "an" if word[0] in ("AEFHILMNORSX" if spelled else "AEIOU") else "a"
 
 
 def amount(document):
@@ -76,23 +97,26 @@ def mortgage_line(owner, evidence, attempted=False):
     if evidence is None or evidence.documents is None:
         reason = evidence.acris_error if evidence and evidence.acris_error else "the ACRIS lookup did not run"
         return f"Mortgage instruments: not available for tax lot {lot} ({reason})."
-    instruments = [d for d in evidence.documents if d.get("doc_class") == MORTGAGE_CLASS]
+    total = len(evidence.documents)
     if evidence.doc_types_error:
-        return (f"Mortgage instruments: {len(evidence.documents)} ACRIS documents found for tax lot {lot}, but the "
-                f"document-type table did not load, so they could not be classed ({evidence.doc_types_error}).")
-    noun = "instrument is" if len(instruments) == 1 else "instruments are"
-    head = f"{len(instruments)} recorded mortgage and assignment {noun} indexed to tax lot {lot}."
+        return (f"Mortgage instruments: {total} records are indexed to tax lot {lot}, but the document-type "
+                f"table did not load, so they could not be classed ({evidence.doc_types_error}).")
+    instruments = sum(d.get("doc_class") == MORTGAGE_CLASS for d in evidence.documents)
+    head = f"{instruments} of the {total} records indexed to tax lot {lot} are mortgage or assignment instruments."
     assignments = [d for d in evidence.documents if d.get("doc_type") in ASSIGNMENT_TYPES]
     if not assignments:
-        return head + " None is an assignment, so no assignee to check."
+        return head + " None is an assignment, so there is no assignee to check."
     if evidence.parties_error:
         return head + f" Assignee names did not load, so the federal check could not run ({evidence.parties_error})."
-    federal = [(d, hit) for d in assignments if (hit := government_assignee(d)) and hit[0] == "federal"]
-    if not federal:
-        return head + f" No assignee on the {len(assignments)} assignment(s) matches the federal agency or GSE list."
-    document, (_, label, name) = federal[0]
-    more = f" (+{len(federal) - 1} more)" if len(federal) > 1 else ""
-    return head + f" Assigned to a federal agency or GSE: yes. {name}, {label}, {cite(document)}{more}."
+    found = {}
+    for document in assignments:
+        hit = government_assignee(document)
+        if hit and hit["level"] == "federal" and hit["name"] not in found.setdefault(hit["kind"], []):
+            found[hit["kind"]].append(hit["name"])
+    if not found:
+        return head + f" No assignee on the {len(assignments)} assignments matches this app's list of federal names."
+    parts = [f"Assigned to a {kind}: yes, {', '.join(names)}." for kind, names in found.items()]
+    return head + " " + " ".join(parts)
 
 
 def leases_line(owner, evidence, attempted=False):
@@ -108,7 +132,7 @@ def leases_line(owner, evidence, attempted=False):
         return f"Assignment of leases and rents: {len(rents)} recorded, none lists an amount."
     largest = max(priced, key=lambda d: (amount(d), recorded(d)))
     assignees = (largest.get("party_slots") or {}).get(ASSIGNEE_SLOT) or []
-    to = f", assigned to {'; '.join(assignees)}" if assignees else ", assignee not listed"
+    to = f", assigned to {'; '.join(map(display_name, assignees))}" if assignees else ", assignee not listed"
     return f"Largest assignment of leases and rents: {money(amount(largest))}, {cite(largest)}{to}."
 
 
@@ -128,9 +152,49 @@ def entity_line(owner, evidence, candidate_name, attempted=False):
     return f"Legal entity name: no NY registry name matches \"{candidate_name.rstrip('. ')}\".{leads}"
 
 
+def termination_line(owner, evidence, attempted=False):
+    """The most recent termination of an assignment of leases and rents, linked to the assignment it ends
+    through the ACRIS references table, plus any government assignment recorded the same day."""
+    if not owner:
+        return f"Termination of leases and rents: {'no tax lot was resolved' if attempted else 'no tax lot yet'}."
+    if evidence is None or evidence.documents is None:
+        return "Termination of leases and rents: ACRIS documents not available for this tax lot."
+    terminations = sorted((d for d in evidence.documents if d.get("doc_type") in TERMINATION_OF_RENTS),
+                          key=recorded, reverse=True)
+    if not terminations:
+        return "Termination of leases and rents: none is indexed to this tax lot."
+    end = terminations[0]
+    when = recorded(end)
+    if evidence.references_error:
+        return (f"A termination of an assignment of leases and rents was recorded {when} ({cite(end)}). The ACRIS "
+                f"references table did not load, so the assignment it ends is not identified ({evidence.references_error}).")
+    by_crfn = {d.get("crfn"): d for d in evidence.documents if d.get("crfn")}
+    by_id = {d["document_id"]: d for d in evidence.documents}
+    targets = [by_crfn.get(ref.get("crfn")) or by_id.get(ref.get("document_id")) for ref in end.get("references") or []]
+    targets = [d for d in targets if d and d.get("doc_type") in {LEASES_AND_RENTS, "AALR"}]
+    if targets:
+        ended = targets[0]
+        to = (ended.get("party_slots") or {}).get(ASSIGNEE_SLOT) or []
+        size = f"{money(amount(ended))} " if amount(ended) > 0 else ""
+        line = (f"A {size}assignment of leases and rents to {'; '.join(map(display_name, to)) or 'an unlisted assignee'}, "
+                f"recorded {recorded(ended)}, was terminated by a filing recorded {when}")
+    elif end.get("references"):
+        refs = ", ".join(ref.get("crfn") or ref.get("document_id") for ref in end["references"])
+        line = (f"A termination of an assignment of leases and rents was recorded {when}, referencing {refs}, "
+                f"which is not an assignment of leases and rents indexed to this tax lot")
+    else:
+        line = (f"A termination of an assignment of leases and rents was recorded {when} ({cite(end)}). ACRIS lists "
+                f"no reference to the assignment it ends")
+    same_day = sorted({hit["short"] for d in evidence.documents if recorded(d) == when and d is not end
+                       and (hit := government_assignee(d))})
+    if same_day:
+        line += f", the same date {article(same_day[0])} {' and '.join(same_day)} assignment was recorded"
+    return line + "."
+
+
 def verdict(owner, evidence, candidate_name, attempted=False):
     return [mortgage_line(owner, evidence, attempted), leases_line(owner, evidence, attempted),
-            entity_line(owner, evidence, candidate_name, attempted)]
+            entity_line(owner, evidence, candidate_name, attempted), termination_line(owner, evidence, attempted)]
 
 
 def key_documents(documents, limit=4):
@@ -140,7 +204,8 @@ def key_documents(documents, limit=4):
     by_amount = sorted(documents, key=lambda d: (amount(d), recorded(d)), reverse=True)
     by_date = sorted(documents, key=recorded, reverse=True)
     categories = [
-        [(d, f"Assignment to a government entity: {hit[1]}") for d in by_date if (hit := government_assignee(d))],
+        [(d, f"Assignment to a government entity: {hit['name']} ({hit['kind']})")
+         for d in by_date if (hit := government_assignee(d))],
         [(d, "Assignment of leases and rents") for d in by_amount if d.get("doc_type") == LEASES_AND_RENTS],
         [(d, "Largest recorded mortgage") for d in by_amount if d.get("doc_type") in MORTGAGE_TYPES][:1],
         [(d, "Termination") for d in by_date if d.get("doc_type") in TERMINATION_TYPES],

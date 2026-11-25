@@ -19,7 +19,7 @@ from signals import key_documents, verdict
 
 BOROUGHS = ("Manhattan", "Brooklyn", "Queens", "Bronx", "Staten Island")
 SAMPLE_NOTE = "Sample response. Not a live call. Their sandbox returns canned test cases only."
-NO_MATCH_NOTE = ("Your sandbox returned no match for this input. Their sandbox only answers exact test cases. "
+NO_MATCH_NOTE = ("Your sandbox returned no match for this input. Their sandbox only answers its predefined test cases. "
                  "The sample below represents a production response.")
 
 
@@ -70,7 +70,7 @@ def create_app():
                                zip_code=zip_code, form_error=form_error, owner=owner, elapsed=elapsed,
                                issues=issues, query=query, evidence=evidence, candidate_name=candidate_name,
                                verdict=verdict(owner, evidence, candidate_name, attempted=bool(address)),
-                               key_docs=key_documents(documents), sample_note=SAMPLE_NOTE)
+                               key_docs=key_documents(documents))
 
     @app.post("/baselayer")
     def baselayer():
@@ -90,7 +90,7 @@ def create_app():
         else:
             query = search_input(values["name"], values["address"])
             if not live:
-                note = SAMPLE_NOTE
+                pass  # the sample banner above the card is the only caveat needed
             elif not values["api_key"].strip():
                 note = "No API key was entered, so no live call was made. The sample below represents a production response."
             else:
@@ -108,7 +108,7 @@ def create_app():
                 review = MockBaselayer().review(query)
         values.clear()
         addresses = list(shared_addresses(review)) if review else []
-        return render_template("_baselayer.html", query=query, review=review, note=note,
+        return render_template("_baselayer.html", query=query, review=review, note=note, sample_note=SAMPLE_NOTE,
                                addresses=addresses, live_result=bool(review and not review.scenario))
 
     return app
